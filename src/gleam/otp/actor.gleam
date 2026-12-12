@@ -27,7 +27,7 @@
 ////   // `handle_message` callback function (defined below).
 ////   // We assert that it starts successfully.
 ////   // 
-////   // In real-world Gleam OTP programs we would likely write a wrapper functions
+////   // In real-world Gleam OTP programs we would likely write wrapper functions
 ////   // called `start`, `push` `pop`, `shutdown` to start and interact with the
 ////   // Actor. We are not doing that here for the sake of showing how the Actor 
 ////   // API works.
