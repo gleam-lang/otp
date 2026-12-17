@@ -1,6 +1,6 @@
 import gleam/dynamic.{type Dynamic}
 import gleam/erlang/atom.{type Atom}
-import gleam/erlang/process.{type Pid}
+import gleam/erlang/process.{type ExitReason, type Pid}
 
 pub type Mode {
   /// Currently handling message as normal.
@@ -34,18 +34,11 @@ pub type SystemMessage {
   // {replace_state, StateFn}
   // {change_code, Mod, Vsn, Extra}
   // {terminate, Reason}
-  // {debug, {log, Flag}}
-  // {debug, {trace, Flag}}
-  // {debug, {log_to_file, FileName}}
-  // {debug, {statistics, Flag}}
-  // {debug, no_debug}
-  // {debug, {install, {Func, FuncState}}}
-  // {debug, {install, {FuncId, Func, FuncState}}}
-  // {debug, {remove, FuncOrId}}
   Resume(fn() -> Nil)
   Suspend(fn() -> Nil)
   GetState(fn(Dynamic) -> Nil)
   GetStatus(fn(StatusInfo) -> Nil)
+  Debug(fn(Pid, DebugState, fn(DebugState) -> ExitReason) -> ExitReason)
 }
 
 type DoNotLeak

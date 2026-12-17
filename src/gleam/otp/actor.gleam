@@ -147,8 +147,8 @@ import gleam/erlang/process.{
 }
 import gleam/option.{type Option, None, Some}
 import gleam/otp/system.{
-  type DebugState, type Mode, type StatusInfo, type SystemMessage, GetState,
-  GetStatus, Resume, Running, StatusInfo, Suspend, Suspended,
+  type DebugState, type Mode, type StatusInfo, type SystemMessage, Debug,
+  GetState, GetStatus, Resume, Running, StatusInfo, Suspend, Suspended,
 }
 import gleam/result
 import gleam/string
@@ -493,6 +493,10 @@ fn loop(self: Self(state, msg)) -> ExitReason {
           callback(process_status_info(self))
           loop(self)
         }
+        Debug(callback) -> {
+          use debug_state <- callback(self.parent, self.debug_state)
+          loop(Self(..self, debug_state:))
+        }
       }
 
     // An unexpected message. It this is reached then the programmer has not
@@ -507,7 +511,13 @@ fn loop(self: Self(state, msg)) -> ExitReason {
 
     // A regular message that the programmer is expecting, either over the
     // subject or some other messsage that the programmer's selector expects.
-    Message(msg) ->
+    Message(msg) -> {
+      // Report the incoming message.
+      let debug_state = debug_in(self.debug_state, erase(msg))
+
+      // Preserve the updated debug state.
+      let self = Self(..self, debug_state:)
+
       case self.message_handler(self.state, msg) {
         Stop(reason) -> exit_process(reason)
 
@@ -516,9 +526,13 @@ fn loop(self: Self(state, msg)) -> ExitReason {
             None -> self.selector
             Some(s) -> running_selector(process.map_selector(s, Message))
           }
-          loop(Self(..self, state: state, selector: selector))
+          // Report the resulting state.
+          let debug_state = debug_noreply(self.debug_state, erase(state))
+
+          loop(Self(..self, state:, selector:, debug_state:))
         }
       }
+    }
   }
 }
 
@@ -669,3 +683,9 @@ pub fn call(
 ) -> reply {
   process.call(subject, timeout, make_message)
 }
+
+@external(erlang, "gleam_otp_external", "debug_in")
+fn debug_in(debug_state: DebugState, message: Dynamic) -> DebugState
+
+@external(erlang, "gleam_otp_external", "debug_noreply")
+fn debug_noreply(debug_state: DebugState, state: Dynamic) -> DebugState
