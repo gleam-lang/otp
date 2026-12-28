@@ -169,7 +169,7 @@ type Message(message) {
 pub opaque type Next(state, message) {
   /// Continue handling messages.
   ///
-  /// An optional selector can be provided to changes the messages that the
+  /// An optional selector can be provided to change the messages that the
   /// actor is handling. This replaces any selector that was previously given
   /// in the actor's `init` callback, or in any previous `Next` value.
   ///
