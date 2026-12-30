@@ -4,6 +4,7 @@
 ////
 
 import gleam/dynamic.{type Dynamic}
+import gleam/dynamic/decode
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/function
@@ -436,4 +437,121 @@ pub fn new_with_initialiser_custom_selector_test() {
   actor.send(actor.data.1, "Hi!")
   let assert Ok("subject2: \"Hi!\"" <> _) = process.receive(parent_subject, 10)
   let assert Error(Nil) = process.receive(parent_subject, 10)
+}
+
+@external(erlang, "sys", "install")
+fn install_debug_function(
+  pid: Pid,
+  func_spec: #(
+    fn(Subject(Dynamic), Dynamic, Dynamic) -> Subject(Dynamic),
+    Subject(#(atom.Atom, Int)),
+  ),
+) -> Dynamic
+
+@external(erlang, "sys", "remove")
+fn remove_debug_function(
+  pid: Pid,
+  callback: fn(Subject(Dynamic), Dynamic, Dynamic) -> Subject(Dynamic),
+) -> Dynamic
+
+fn forward_debug_event(
+  events: Subject(Dynamic),
+  event: Dynamic,
+  _process_state: Dynamic,
+) -> Subject(Dynamic) {
+  process.send(events, event)
+  events
+}
+
+pub fn debug_install_test() {
+  let assert Ok(actor) =
+    actor.new(1)
+    |> actor.on_message(fn(message, state) { actor.continue(state + message) })
+    |> actor.start
+
+  let events = process.new_subject()
+
+  install_debug_function(actor.pid, #(forward_debug_event, events))
+
+  // Send a message to the actor.
+  actor.send(actor.data, 2)
+
+  // Check the incoming-message event.
+  assert Ok(#(atom.create("in"), 2)) == process.receive(events, 1000)
+
+  // Check the resulting-state event.
+  assert Ok(#(atom.create("noreply"), 3)) == process.receive(events, 1000)
+
+  // Verify the actor really updated its state.
+  assert system.get_state(actor.pid) == dynamic.int(3)
+}
+
+pub fn debug_remove_test() {
+  let assert Ok(actor) =
+    actor.new(1)
+    |> actor.on_message(fn(message, state) { actor.continue(state + message) })
+    |> actor.start
+
+  let events = process.new_subject()
+
+  install_debug_function(actor.pid, #(forward_debug_event, events))
+
+  actor.send(actor.data, 2)
+
+  // Consume both events from the first message.
+  assert Ok(#(atom.create("in"), 2)) == process.receive(events, 1000)
+  assert Ok(#(atom.create("noreply"), 3)) == process.receive(events, 1000)
+
+  // Remove the installed callback.
+  remove_debug_function(actor.pid, forward_debug_event)
+
+  // Send another message.
+  actor.send(actor.data, 4)
+
+  // A system request acts as a barrier: the actor must have processed
+  // the preceding message before get_state returns.
+  assert system.get_state(actor.pid) == dynamic.int(7)
+
+  // No debug events should have been delivered.
+  let assert Error(Nil) = process.receive(events, 1000)
+}
+
+@external(erlang, "sys", "log")
+fn sys_log(pid: process.Pid, flag: dynamic.Dynamic) -> dynamic.Dynamic
+
+pub fn debug_logging_test() {
+  // Start an actor whose state is an integer.
+  let assert Ok(actor) =
+    actor.new(0)
+    |> actor.on_message(fn(message, state) { actor.continue(state + message) })
+    |> actor.start
+
+  // Enable OTP's built-in event logging.
+  let enable_result = sys_log(actor.pid, dynamic.bool(True))
+  assert Ok(atom.create("ok")) == decode.run(enable_result, atom.decoder())
+
+  // Send a message to the actor.
+  actor.send(actor.data, 5)
+
+  // Retrieve the debug log.
+  // sys:log(get) is a system-message request, so it waits
+  // until the preceding message has been handled.
+  let log_result = sys_log(actor.pid, atom.to_dynamic(atom.create("get")))
+
+  // The result should be {ok, Events}.
+  assert Ok([#(atom.create("in"), 5), #(atom.create("noreply"), 5)])
+    == decode.run(
+      log_result,
+      decode.at(
+        [1],
+        decode.list(of: {
+          use atom <- decode.subfield([0], atom.decoder())
+          use value <- decode.subfield([1], decode.int)
+          decode.success(#(atom, value))
+        }),
+      ),
+    )
+
+  let disable_result = sys_log(actor.pid, dynamic.bool(False))
+  assert Ok(atom.create("ok")) == decode.run(disable_result, atom.decoder())
 }
